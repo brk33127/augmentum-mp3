@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Augmentum MP3</title>
+<style>
+  :root { --bg:#0f0f10; --card:#1a1a1d; --line:#2c2c31; --text:#f1f1f3; --mute:#9a9aa3; --red:#ff3b30; --ok:#34c759; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:grid; place-items:center; background:var(--bg); color:var(--text);
+         font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+  .card { width:min(560px, 92vw); background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px; }
+  h1 { margin:0 0 4px; font-size:22px; }
+  p.sub { margin:0 0 20px; color:var(--mute); font-size:14px; }
+  form { display:flex; gap:8px; }
+  input { flex:1; padding:12px 14px; border-radius:10px; border:1px solid var(--line); background:#111113; color:var(--text); font-size:15px; outline:none; }
+  input:focus { border-color:var(--red); }
+  button { padding:12px 18px; border:0; border-radius:10px; background:var(--red); color:#fff; font-weight:600; font-size:15px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  #status { margin-top:16px; min-height:24px; font-size:14px; color:var(--mute); display:flex; align-items:center; gap:10px; }
+  #status.ok { color:var(--ok); } #status.err { color:var(--red); }
+  .spin { width:16px; height:16px; border:2px solid var(--line); border-top-color:var(--red); border-radius:50%; animation:s 0.8s linear infinite; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .note { margin-top:18px; font-size:12px; color:var(--mute); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Augmentum MP3</h1>
+  <p class="sub">Linki yapıştır, en yüksek kalitede (320 kbps) MP3 olarak indir.</p>
+  <form id="f">
+    <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=..." required autofocus>
+    <button id="btn" type="submit">İndir</button>
+  </form>
+  <div id="status"></div>
+  <div class="note">Kalite: YouTube'daki en iyi ses akışı alınır, 320 kbps MP3'e çevrilir, kapak resmi ve etiketler eklenir.</div>
+</div>
+<script>
+const f = document.getElementById('f'), input = document.getElementById('url'),
+      btn = document.getElementById('btn'), status = document.getElementById('status');
+
+// Status text is set with textContent only, never as HTML
+function setStatus(text, cls = '', spinning = false) {
+  status.className = cls;
+  status.replaceChildren();
+  if (spinning) { const s = document.createElement('div'); s.className = 'spin'; status.append(s); }
+  status.append(document.createTextNode(text));
+}
+
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = input.value.trim();
+  if (!/^https?:\/\/(www\.|m\.|music\.)?(youtube\.com|youtu\.be)\//.test(url)) {
+    setStatus('Geçerli bir YouTube linki gir.', 'err'); return;
+  }
+  btn.disabled = true;
+  setStatus('İndiriliyor ve dönüştürülüyor… (uzun videolarda biraz sürebilir)', '', true);
+  try {
+    const res = await fetch('/api/download?url=' + encodeURIComponent(url), {
+      method: 'POST', headers: { 'X-Augmentum': '1' }
+    });
+    if (!res.ok) {
+      let msg = 'İndirme başarısız oldu.';
+      try { const j = await res.json(); if (j.error === 'invalid_url') msg = 'Geçersiz link.'; else if (j.detail) msg += ' ' + j.detail; } catch {}
+      throw new Error(msg);
+    }
+    const name = decodeURIComponent(res.headers.get('X-Filename') || 'ses.mp3');
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    setStatus('✓ İndirildi: ' + name, 'ok');
+    input.value = '';
+  } catch (err) {
+    setStatus(err.message === 'Failed to fetch'
+      ? 'Sunucuya ulaşılamadı. Önce baslat.bat dosyasını çalıştır.'
+      : err.message, 'err');
+  } finally { btn.disabled = false; }
+});
+</script>
+</body>
+</html>
